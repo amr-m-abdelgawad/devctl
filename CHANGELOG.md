@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.4] - 2026-12-01
+
 ### Added
 
 - Tasks in the web console and the TUI open a terminal. Output shows as the process prints it, with normal terminal colors, and you can type answers to prompts. **Terminate** in the web console, and `ctrl+q` in the TUI, stop the task immediately, including a program it started and a task that ignores the normal interrupt. On **Profiles & tasks**, **Run task** opens the terminal. `devctl run` and MCP `run_task` still wait for the task to finish. See [Web console](docs/web.md) and [TUI](docs/tui.md).
@@ -885,7 +887,8 @@ See [Plugins](docs/plugins.md), [HTTP recipes](docs/http.md), the [web console](
 - TypeScript / Bun application: supervisor, TUI, CLI, and localhost MCP on one session.
 - Demo platform (`examples/demo-platform`) that runs without Google Cloud.
 
-[Unreleased]: https://github.com/amr-m-abdelgawad/devctl/compare/v0.28.3...HEAD
+[Unreleased]: https://github.com/amr-m-abdelgawad/devctl/compare/v0.28.4...HEAD
+[0.28.4]: https://github.com/amr-m-abdelgawad/devctl/compare/v0.28.3...v0.28.4
 [0.28.3]: https://github.com/amr-m-abdelgawad/devctl/compare/v0.28.2...v0.28.3
 [0.28.2]: https://github.com/amr-m-abdelgawad/devctl/compare/v0.28.1...v0.28.2
 [0.28.1]: https://github.com/amr-m-abdelgawad/devctl/compare/v0.28.0...v0.28.1

@@ -1,4 +1,4 @@
-export const VERSION = process.env.DEVCTL_VERSION ?? "0.28.3";
+export const VERSION = process.env.DEVCTL_VERSION ?? "0.28.4";
 
 export function versionLine(): string {
   return `devctl ${VERSION}`;
