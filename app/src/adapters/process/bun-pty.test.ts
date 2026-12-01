@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { PtyHandle } from "../../ports/pty.ts";
 import { createBunPtyRuntime } from "./bun-pty.ts";
 
 describe("bun pty", () => {
@@ -48,41 +52,57 @@ describe("bun pty", () => {
   });
 
   test("close terminates a shell task and a process that ignores SIGTERM", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "devctl-pty-"));
+    const sleeper = join(dir, "sleeper.py");
+    const stubbornPath = join(dir, "stubborn.py");
+    writeFileSync(sleeper, "import os, time\nprint(os.getpid(), flush=True)\ntime.sleep(60)\n");
+    writeFileSync(stubbornPath, STUBBORN_SCRIPT);
     const shell = createBunPtyRuntime().spawn({
-      args: ["python3 -u -c 'import os,time; print(os.getpid(), flush=True); time.sleep(60)'"],
+      args: [`python3 -u "${sleeper}"`],
       shell: true,
       workDir: "",
       env: { PATH: process.env.PATH ?? "" },
       cols: 80,
       rows: 24,
     });
-    const child = await readPid(shell);
-    shell.close();
-    await Bun.sleep(200);
-    expect(alive(shell.pid)).toBe(false);
-    expect(alive(child)).toBe(false);
+    let stubborn: PtyHandle | undefined;
+    try {
+      const child = await readPid(shell);
+      shell.close();
+      await untilDead(shell.pid);
+      await untilDead(child);
 
-    const stubborn = createBunPtyRuntime().spawn({
-      args: ["python3", "-u", "-c", "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); signal.signal(signal.SIGHUP, signal.SIG_IGN); print('up', flush=True); time.sleep(60)"],
-      shell: false,
-      workDir: "",
-      env: { PATH: process.env.PATH ?? "" },
-      cols: 80,
-      rows: 24,
-    });
-    const started = Date.now();
-    let sawUp = false;
-    const chunks: Uint8Array[] = [];
-    stubborn.onData((data) => chunks.push(data));
-    while (!sawUp && Date.now() - started < 3_000) {
-      await Bun.sleep(20);
-      sawUp = new TextDecoder().decode(Buffer.concat(chunks)).includes("up");
+      stubborn = createBunPtyRuntime().spawn({
+        args: ["python3", "-u", stubbornPath],
+        shell: false,
+        workDir: "",
+        env: { PATH: process.env.PATH ?? "" },
+        cols: 80,
+        rows: 24,
+      });
+      expect(await waitFor(stubborn, "up")).toBe(true);
+      stubborn.close();
+      await untilDead(stubborn.pid);
+    } finally {
+      shell.close();
+      stubborn?.close();
+      rmSync(dir, { recursive: true, force: true });
     }
-    stubborn.close();
-    await Bun.sleep(200);
-    expect(alive(stubborn.pid)).toBe(false);
   });
 });
+
+const STUBBORN_SCRIPT = `import signal, time
+for name in ("SIGTERM", "SIGHUP"):
+    sig = getattr(signal, name, None)
+    if sig is None:
+        continue
+    try:
+        signal.signal(sig, signal.SIG_IGN)
+    except OSError:
+        pass
+print("up", flush=True)
+time.sleep(60)
+`;
 
 function alive(pid: number): boolean {
   try {
@@ -96,18 +116,50 @@ function alive(pid: number): boolean {
   }
 }
 
+const WAIT_MS = 3_000;
+
+async function untilDead(pid: number): Promise<void> {
+  const started = Date.now();
+  while (alive(pid) && Date.now() - started < WAIT_MS) {
+    await Bun.sleep(50);
+  }
+  expect(alive(pid)).toBe(false);
+}
+
+async function waitFor(handle: { onData(handler: (data: Uint8Array) => void): void }, needle: string): Promise<boolean> {
+  const chunks: Uint8Array[] = [];
+  handle.onData((data) => chunks.push(data));
+  const started = Date.now();
+  while (Date.now() - started < WAIT_MS) {
+    if (new TextDecoder().decode(Buffer.concat(chunks)).includes(needle)) {
+      return true;
+    }
+    await Bun.sleep(20);
+  }
+  return false;
+}
+
 async function readPid(handle: { onData(handler: (data: Uint8Array) => void): void }): Promise<number> {
   const chunks: Uint8Array[] = [];
   handle.onData((data) => chunks.push(data));
   const started = Date.now();
-  while (Date.now() - started < 3_000) {
-    const text = new TextDecoder().decode(Buffer.concat(chunks));
-    const match = /(?:^|[\r\n])(\d+)(?:\r|\n)/.exec(text);
-    const pid = Number(match?.[1] ?? "");
+  while (Date.now() - started < WAIT_MS) {
+    const pid = printedPid(new TextDecoder().decode(Buffer.concat(chunks)));
     if (pid > 1) {
       return pid;
     }
     await Bun.sleep(20);
   }
   throw new Error("task did not print its pid");
+}
+
+function printedPid(text: string): number {
+  const plain = text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "");
+  for (const line of plain.split(/[\r\n]+/)) {
+    const trimmed = line.trim();
+    if (/^\d+$/.test(trimmed)) {
+      return Number(trimmed);
+    }
+  }
+  return 0;
 }
