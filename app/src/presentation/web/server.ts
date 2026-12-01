@@ -38,6 +38,8 @@ import {
 } from "../mcp/tools.ts";
 import { WEB_INDEX_HTML } from "./assets.generated.ts";
 import { readDock } from "./dock.ts";
+import { pipeTerminal, terminalId, terminalOffset } from "./terminal-http.ts";
+import { decodeBase64 } from "../../shared/base64.ts";
 
 const JSON_CONTENT = "application/json";
 const JSONL_CONTENT = "application/x-ndjson; charset=utf-8";
@@ -176,6 +178,10 @@ export class WebHttpServer {
       assertLoopbackPeer(req);
       assertControlAuthorized(req, this.opts.token);
     }
+    if (path.startsWith("/api/terminals/") && path.endsWith("/stream")) {
+      this.streamTerminal(path, query, req, res);
+      return;
+    }
     if (path === "/api/status") {
       writeJson(res, 200, getStatusSummary(host.status()));
       return;
@@ -301,7 +307,20 @@ export class WebHttpServer {
     writeJson(res, 404, { error: "not found" });
   }
 
+  private streamTerminal(path: string, query: URLSearchParams, req: IncomingMessage, res: ServerResponse): void {
+    const terminals = this.opts.hostApi.terminals;
+    const id = terminalId(path.slice("/api/terminals/".length, -"/stream".length));
+    if (!terminals || !id || !terminals.has(id)) {
+      throw new HttpError(404, "unknown terminal");
+    }
+    pipeTerminal(terminals, id, terminalOffset(query.get("offset")), req, res);
+  }
+
   private async routePost(path: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (path.startsWith("/api/terminals")) {
+      await this.routeTerminalPost(path, req, res);
+      return;
+    }
     if (path !== "/api/control" && path !== "/api/operator") {
       writeMethodNotAllowed(res, path === "/" || path.startsWith("/api/") ? ALLOW_GET : ALLOW_GET_POST);
       return;
@@ -329,6 +348,61 @@ export class WebHttpServer {
     const result = await callMcpTool(this.opts.hostApi, tool, objectArgs(body.args));
     writeJson(res, 200, result ?? { ok: true });
   }
+
+  private async routeTerminalPost(path: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    assertControlAuthorized(req, this.opts.token);
+    assertLoopbackPeer(req);
+    assertSameOriginControl(req);
+    assertJsonContentType(req.headers["content-type"]);
+    const terminals = this.opts.hostApi.terminals;
+    if (!terminals) {
+      throw new HttpError(404, "unknown terminal");
+    }
+    const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+    if (path === "/api/terminals") {
+      const name = typeof body.name === "string" ? body.name : "";
+      const cols = typeof body.cols === "number" ? body.cols : Number.NaN;
+      const rows = typeof body.rows === "number" ? body.rows : Number.NaN;
+      writeJson(res, 200, await terminals.open(name, cols, rows));
+      return;
+    }
+    const id = terminalActionId(path);
+    if (!id || !terminals.has(id)) {
+      throw new HttpError(404, "unknown terminal");
+    }
+    if (path.endsWith("/input")) {
+      const data = typeof body.data === "string" ? body.data : "";
+      try {
+        terminals.write(id, decodeBase64(data));
+      } catch (err) {
+        if (err instanceof Error) {
+          throw new HttpError(400, "terminal input is not valid base64");
+        }
+        throw err;
+      }
+      writeJson(res, 200, { ok: true });
+      return;
+    }
+    if (path.endsWith("/resize")) {
+      const cols = typeof body.cols === "number" ? body.cols : Number.NaN;
+      const rows = typeof body.rows === "number" ? body.rows : Number.NaN;
+      terminals.resize(id, cols, rows);
+      writeJson(res, 200, { ok: true });
+      return;
+    }
+    if (path.endsWith("/close")) {
+      terminals.close(id);
+      writeJson(res, 200, { ok: true });
+      return;
+    }
+    throw new HttpError(404, "not found");
+  }
+}
+
+function terminalActionId(path: string): string | undefined {
+  const parts = path.split("/");
+  const id = parts[3];
+  return id ? terminalId(id) : undefined;
 }
 
 function hostAllowed(header: string | string[] | undefined): boolean {

@@ -16,6 +16,7 @@ import type { GetShutdownPlan, GetStartupPlan, ResolveStart, RunDoctor } from ".
 import type { Report } from "../domain/doctor/types.ts";
 import type { UpdateCheck } from "../domain/update.ts";
 import type { UpdateApplyResult } from "../ports/update.ts";
+import type { TerminalChunk, TerminalSessionInfo } from "../domain/terminal/types.ts";
 
 export type DaemonClient = {
   call(method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
@@ -33,6 +34,11 @@ export type Controller = {
   stop(services: string[]): Promise<void>;
   restart(services: string[], cascade?: boolean): Promise<void>;
   runTask(name: string): Promise<{ task: string; code: number; stdout: string; stderr: string }>;
+  openTaskTerminal(name: string, cols: number, rows: number): Promise<TerminalSessionInfo>;
+  readTaskTerminal(id: string, offset: number): Promise<TerminalChunk>;
+  writeTaskTerminal(id: string, data: string): Promise<void>;
+  resizeTaskTerminal(id: string, cols: number, rows: number): Promise<void>;
+  closeTaskTerminal(id: string): Promise<void>;
   execService(service: string, command: string[], printEnv?: boolean): Promise<{ service: string; code: number; stdout: string; stderr: string; environment?: Record<string, string> }>;
   status(): Promise<StatusSnapshot>;
   refreshAuth(): Promise<IdentitySnapshot>;

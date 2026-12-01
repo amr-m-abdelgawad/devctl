@@ -2,6 +2,7 @@ import type { McpHost } from "./mcp-host.ts";
 import type { IdentitySnapshot, ReloadResult, StartRequest } from "../domain/status.ts";
 import type { PortHolder } from "../domain/net/ports.ts";
 import type { Plan } from "../domain/service/services.ts";
+import type { TaskTerminalControl } from "../domain/terminal/types.ts";
 
 export type ConfigDocument = { path: string; text: string; revision: string; exists: boolean };
 export type ConfigSaveResult = {
@@ -49,6 +50,7 @@ export type WebHost = McpHost & {
     planStop(services: string[]): Plan;
     shutdown(stopServices: boolean): void;
   };
+  terminals?: TaskTerminalControl;
 };
 
 export type WebListener = {

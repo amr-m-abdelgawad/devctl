@@ -925,6 +925,16 @@ summary:focus-visible {
   overflow-wrap: anywhere;
   font: 13px/1.7 var(--font-mono);
 }
+.task-terminal-host {
+  height: 420px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #000000;
+  padding: 8px 8px 0;
+}
+.task-terminal-host .xterm {
+  height: 100%;
+}
 .proxy-routes {
   display: flex;
   flex-direction: column;

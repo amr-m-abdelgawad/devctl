@@ -9,6 +9,8 @@ import type { McpHost } from "../../ports/mcp-host.ts";
 import { logRecord } from "../../domain/logs/logs.ts";
 import { REDACTED_VALUE } from "../../shared/redaction.ts";
 import { WebHttpServer } from "./server.ts";
+import type { TaskTerminalControl, TerminalPush } from "../../domain/terminal/types.ts";
+import { encodeBase64 } from "../../shared/base64.ts";
 
 type ControlCall = { tool: string; args: unknown };
 
@@ -832,6 +834,56 @@ describe("web http server", () => {
       expect(lines).toHaveLength(2);
       expect(JSON.parse(lines[0] as string).seq).toBe(1);
       expect(text).not.toContain("super-secret");
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test("a task terminal streams output as it arrives and accepts typed input", async () => {
+    const written: Uint8Array[] = [];
+    const terminals: TaskTerminalControl = {
+      open: async (name, cols, rows) => ({ id: "0123456789abcdef", task: name, pid: 4, cols, rows }),
+      read: () => ({ offset: 0, next: 0, data: "", exited: false, code: null, trimmed: false }),
+      write: (_id, data) => {
+        written.push(data);
+      },
+      resize: () => undefined,
+      close: () => undefined,
+      has: (id) => id === "0123456789abcdef",
+      subscribe: (_id, _offset, listener: (event: TerminalPush) => void) => {
+        listener({ type: "data", bytes: new TextEncoder().encode("\u001b[32mhi\u001b[0m") });
+        listener({ type: "exit", code: 0 });
+        return () => undefined;
+      },
+    };
+    const server = new WebHttpServer({ host: "127.0.0.1", port: 0, token: TEST_WEB_TOKEN, hostApi: { ...host(), terminals } });
+    await server.start();
+    const port = server.listenPort();
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      const missing = await fetch(`${base}/api/terminals/0123456789abcdef/stream`);
+      expect(missing.status).toBe(401);
+      const opened = await fetch(`${base}/api/terminals`, {
+        method: "POST",
+        headers: controlHeaders(port),
+        body: JSON.stringify({ name: "ask", cols: 80, rows: 24 }),
+      });
+      expect(opened.status).toBe(200);
+      expect(await opened.json()).toMatchObject({ id: "0123456789abcdef", task: "ask", pid: 4 });
+      const stream = await authGet(base, "/api/terminals/0123456789abcdef/stream");
+      expect(stream.status).toBe(200);
+      const lines = (await stream.text()).trim().split("\n").map((line) => JSON.parse(line) as { b64?: string; exit?: number });
+      expect(new TextDecoder().decode(Buffer.from(lines[0]?.b64 ?? "", "base64"))).toBe("\u001b[32mhi\u001b[0m");
+      expect(lines[1]?.exit).toBe(0);
+      const input = await fetch(`${base}/api/terminals/0123456789abcdef/input`, {
+        method: "POST",
+        headers: controlHeaders(port),
+        body: JSON.stringify({ data: encodeBase64(new TextEncoder().encode("sam\n")) }),
+      });
+      expect(input.status).toBe(200);
+      expect(new TextDecoder().decode(written[0] ?? new Uint8Array())).toBe("sam\n");
+      const unknown = await authGet(base, "/api/terminals/ffffffffffffffff/stream");
+      expect(unknown.status).toBe(404);
     } finally {
       await server.stop();
     }

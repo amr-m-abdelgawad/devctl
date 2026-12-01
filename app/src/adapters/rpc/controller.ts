@@ -19,6 +19,7 @@ import { readHeartbeat, writeRestartRequest } from "../daemon/heartbeat.ts";
 import { replaceWedgedDaemon } from "../daemon/force-down.ts";
 import type { Envelope } from "../../types.ts";
 import type { IdentitySnapshot, LogsRequest, ReloadResult, StartRequest, StatusSnapshot, TraceResponse } from "../../domain/status.ts";
+import type { TerminalChunk, TerminalSessionInfo } from "../../domain/terminal/types.ts";
 import { RPC_PROTOCOL_VERSION, VERSION } from "../../version.ts";
 
 const DIAL_RETRY_MS = 50;
@@ -509,6 +510,26 @@ export class Controller {
 
   async runTask(name: string): Promise<{ task: string; code: number; stdout: string; stderr: string }> {
     return (await this.call("run_task", { name, client_env: osEnviron() }, COMMAND_RPC_TIMEOUT_MS)) as { task: string; code: number; stdout: string; stderr: string };
+  }
+
+  async openTaskTerminal(name: string, cols: number, rows: number): Promise<TerminalSessionInfo> {
+    return (await this.call("task_terminal_open", { name, cols, rows, client_env: osEnviron() }, COMMAND_RPC_TIMEOUT_MS)) as TerminalSessionInfo;
+  }
+
+  async readTaskTerminal(id: string, offset: number): Promise<TerminalChunk> {
+    return (await this.call("task_terminal_read", { id, offset })) as TerminalChunk;
+  }
+
+  async writeTaskTerminal(id: string, data: string): Promise<void> {
+    await this.call("task_terminal_write", { id, data });
+  }
+
+  async resizeTaskTerminal(id: string, cols: number, rows: number): Promise<void> {
+    await this.call("task_terminal_resize", { id, cols, rows });
+  }
+
+  async closeTaskTerminal(id: string): Promise<void> {
+    await this.call("task_terminal_close", { id });
   }
 
   async execService(service: string, command: string[], printEnv = false): Promise<{ service: string; code: number; stdout: string; stderr: string; environment?: Record<string, string> }> {

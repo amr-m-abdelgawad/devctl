@@ -1,10 +1,11 @@
 import { PlanButton } from "../components/plan-button.tsx";
 import { ServiceDetail } from "../components/service-detail.tsx";
+import { TaskTerminalPanel } from "../components/task-terminal.tsx";
 import { useState } from "react";
-import { postControl } from "../api.ts";
 import { serviceIsHealthy } from "../fleet.ts";
 import { CaretRightIcon, PlayIcon, StackIcon, TerminalWindowIcon } from "../icons.ts";
-import type { ConfigService, ProfileRow, ServiceRow, TaskResult, TaskRow } from "../types.ts";
+import { allocateTaskRun, currentTaskTerminal } from "../terminal.ts";
+import type { ConfigService, ProfileRow, ServiceRow, TaskRow } from "../types.ts";
 import { ChoiceGroup, SearchInput } from "../components/filters.tsx";
 import { Empty } from "../components/primitives.tsx";
 import { Badge } from "../components/ui/badge.tsx";
@@ -25,27 +26,18 @@ export function WorkspacePage(props: {
 }) {
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState("profiles");
-  const [result, setResult] = useState<TaskResult>();
-  const [running, setRunning] = useState("");
   const [serviceName, setServiceName] = useState("");
+  const remembered = currentTaskTerminal();
+  const [run, setRun] = useState<{ task: string; runId: number } | undefined>(
+    remembered ? { task: remembered.task, runId: remembered.runId } : undefined,
+  );
   const profiles = props.profiles.filter((row) => `${row.name} ${row.services.join(" ")}`.toLowerCase().includes(search.toLowerCase()));
   const tasks = props.tasks.filter((row) => `${row.name} ${row.dependencies.join(" ")}`.toLowerCase().includes(search.toLowerCase()));
-  const runTask = async (name: string): Promise<void> => {
+  const runTask = (name: string): void => {
     if (props.busy) return;
-    setRunning(name);
-    setResult(undefined);
-    props.onBusy(`Running ${name}…`);
     props.onNotice("");
-    try {
-      const next = (await postControl("run_task", { name })) as TaskResult;
-      setResult(next);
-      props.onNotice(next.code === 0 ? `Completed ${name}` : `${name} exited with code ${next.code}`, next.code !== 0);
-    } catch (err: unknown) {
-      props.onNotice(err instanceof Error ? err.message : "Task failed", true);
-    } finally {
-      setRunning("");
-      props.onBusy("");
-    }
+    setTab("tasks");
+    setRun({ task: name, runId: allocateTaskRun() });
   };
   return (
     <div className="flex flex-col gap-5">
@@ -141,9 +133,9 @@ export function WorkspacePage(props: {
                 <p className="text-xs text-muted-foreground">
                   {row.dependencies.length ? `Starts dependencies: ${row.dependencies.join(", ")}` : "No service dependencies"}
                 </p>
-                <Button size="sm" variant="outline" disabled={props.busy} onClick={() => void runTask(row.name)}>
+                <Button size="sm" variant="outline" disabled={props.busy} onClick={() => runTask(row.name)}>
                   <PlayIcon data-icon="inline-start" />
-                  {running === row.name ? "Running…" : "Run task"}
+                  {run?.task === row.name ? "Restart task" : "Run task"}
                 </Button>
               </CardContent>
             </Card>
@@ -169,27 +161,8 @@ export function WorkspacePage(props: {
           onOpenService={setServiceName}
         />
       ) : null}
-      {tab === "tasks" && (result || running) ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Task output · {result?.task || running}</CardTitle>
-            {result ? (
-              <Badge variant={result.code === 0 ? "success" : "destructive"}>Exit {result.code}</Badge>
-            ) : (
-              <Badge variant="warning">Running</Badge>
-            )}
-          </CardHeader>
-          <CardContent>
-            {result ? (
-              <div className="task-output">
-                <pre>{result.stdout || "No standard output."}</pre>
-                {result.stderr ? <pre className="text-destructive">{result.stderr}</pre> : null}
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">Waiting for the task to finish…</p>
-            )}
-          </CardContent>
-        </Card>
+      {tab === "tasks" && run ? (
+        <TaskTerminalPanel key={run.runId} task={run.task} runId={run.runId} onDismiss={() => setRun(undefined)} />
       ) : null}
     </div>
   );

@@ -76,7 +76,7 @@ hooks:
   post_start: [python3, warm_cache.py]
 ```
 
-Top-level tasks are transient commands: they are not retained as services and do not restart. Declared service dependencies are started first, and the task uses the same layered environment resolution as services.
+Top-level tasks are transient commands: they are not retained as services and do not restart. Declared service dependencies are started first, and the task uses the same layered environment resolution as services. In the web console and the TUI the task is attached to a terminal, so color output shows as it is printed and the task can read what you type. `devctl run` and MCP `run_task` still capture stdout and stderr and wait for the process to exit.
 
 ```yaml
 tasks:
