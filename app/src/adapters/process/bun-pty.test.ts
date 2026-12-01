@@ -31,7 +31,9 @@ describe("bun pty", () => {
       await Bun.sleep(20);
       output = new TextDecoder().decode(Buffer.concat(chunks));
     }
-    handle.write("sam\n");
+    // Enter is a carriage return. A Unix PTY turns that into a newline for the
+    // program. Windows ConPTY only hands the line over when it sees CR.
+    handle.write("sam\r");
     const deadline = Date.now() + 3_000;
     while (code < 0 && Date.now() < deadline) {
       await Bun.sleep(20);
@@ -39,7 +41,8 @@ describe("bun pty", () => {
     }
     handle.close();
     expect(output).toContain("tty:true");
-    expect(output).toContain("\u001b[32mgreen\u001b[0m");
+    // ConPTY rewrites the reset sequence `\x1b[0m` to `\x1b[m`. The green SGR is what must survive.
+    expect(output).toContain("\u001b[32mgreen");
     expect(output).toContain("got:sam");
     expect(code).toBe(0);
   });
