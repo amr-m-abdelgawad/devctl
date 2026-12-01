@@ -6,6 +6,19 @@ export type LiveTerminal = TerminalSessionInfo & { runId: number };
 
 let live: LiveTerminal | undefined;
 let nextRun = 0;
+let stopRequested = false;
+
+// Set when Terminate is clicked before the session id exists. The open that
+// is still in flight has to kill that process, because the button cannot.
+export function requestTaskStop(): void {
+  stopRequested = true;
+}
+
+export function takeTaskStop(): boolean {
+  const stop = stopRequested;
+  stopRequested = false;
+  return stop;
+}
 
 export function currentTaskTerminal(): LiveTerminal | undefined {
   return live;

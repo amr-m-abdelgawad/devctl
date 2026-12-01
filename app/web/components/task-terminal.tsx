@@ -9,6 +9,8 @@ import {
   closeTaskTerminal,
   currentTaskTerminal,
   forgetTaskTerminal,
+  requestTaskStop,
+  takeTaskStop,
   isAbortError,
   openTaskTerminal,
   readTerminalStream,
@@ -104,13 +106,13 @@ export function TaskTerminalPanel(props: { task: string; runId: number; onDismis
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <p className="text-xs text-muted-foreground">
-          Output shows as the task prints it, in normal terminal colors. Type here to answer a prompt. Leaving this page keeps the task running.
+          Output shows as the task prints it, in normal terminal colors. Type here to answer a prompt. Terminate stops it immediately, including while it waits for input.
         </p>
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         <div ref={hostRef} className="task-terminal-host" role="region" aria-label={`${props.task} terminal`} />
         <div>
-          <Button size="sm" variant="outline" onClick={() => void dismiss(props.onDismiss)}>
-            {exitCode === null ? "Stop task" : "Dismiss"}
+          <Button size="sm" variant={exitCode === null ? "destructive" : "outline"} onClick={() => void dismiss(props.onDismiss)}>
+            {exitCode === null ? "Terminate" : "Dismiss"}
           </Button>
         </div>
       </CardContent>
@@ -118,11 +120,23 @@ export function TaskTerminalPanel(props: { task: string; runId: number; onDismis
   );
 }
 
+async function closeQuietly(id: string): Promise<void> {
+  try {
+    await closeTaskTerminal(id);
+  } catch (err) {
+    if (!(err instanceof Error)) {
+      throw err;
+    }
+  }
+}
+
 async function dismiss(onDismiss: () => void): Promise<void> {
   const current = currentTaskTerminal();
   if (current) {
     forgetTaskTerminal();
-    await closeTaskTerminal(current.id).catch(() => undefined);
+    await closeQuietly(current.id);
+  } else {
+    requestTaskStop();
   }
   onDismiss();
 }
@@ -145,13 +159,20 @@ async function attach(
   const reuse = existing !== undefined && existing.task === task && existing.runId === runId && existing.id !== "";
   if (!reuse && existing) {
     forgetTaskTerminal();
-    await closeTaskTerminal(existing.id).catch(() => undefined);
+    await closeQuietly(existing.id);
   }
   const opened = reuse && existing
     ? existing
     : await openTaskTerminal(task, term.cols >= 2 ? term.cols : FALLBACK_COLS, term.rows >= 2 ? term.rows : FALLBACK_ROWS);
   if (!reuse) {
     rememberTaskTerminal({ ...opened, runId });
+  }
+  if (takeTaskStop()) {
+    if (!reuse) {
+      forgetTaskTerminal();
+      await closeQuietly(opened.id);
+    }
+    return;
   }
   if (hooks.isDisposed()) {
     return;

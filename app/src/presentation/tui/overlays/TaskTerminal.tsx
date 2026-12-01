@@ -96,7 +96,7 @@ export function TaskTerminalOverlay(props: {
     <OverlayShell
       palette={palette}
       title={title}
-      bottomTitle="type to the task  ·  ctrl+q close"
+      bottomTitle="type to the task  ·  ctrl+q terminate"
       termW={termW}
       termH={termH}
       preferW={Math.min(termW, cols + 4)}
