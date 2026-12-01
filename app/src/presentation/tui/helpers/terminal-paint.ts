@@ -11,6 +11,7 @@ const ANSI16 = [
 ] as const;
 const CUBE = [0x00, 0x5f, 0x87, 0xaf, 0xd7, 0xff] as const;
 const ANSI16_COUNT = 16;
+const BRIGHT_OFFSET = 8;
 const CUBE_END = 232;
 const GRAY_BASE = 8;
 const GRAY_STEP = 10;
@@ -47,8 +48,9 @@ function paintRow(line: { getCell(x: number): IBufferCell | undefined } | undefi
 }
 
 function cellColors(cell: IBufferCell, options: PaintOptions, cursor: boolean): { fg: string; bg: string } {
-  let fg = cell.isFgDefault() ? options.defaultFg : colorValue(cell.isFgRGB(), cell.getFgColor(), options.defaultFg);
-  let bg = cell.isBgDefault() ? "" : colorValue(cell.isBgRGB(), cell.getBgColor(), "");
+  const bold = cell.isBold() !== 0;
+  let fg = cell.isFgDefault() ? options.defaultFg : colorValue(cell.isFgRGB(), cell.getFgColor(), options.defaultFg, bold);
+  let bg = cell.isBgDefault() ? "" : colorValue(cell.isBgRGB(), cell.getBgColor(), "", false);
   if (cell.isInverse() !== 0 || cursor) {
     const nextFg = bg === "" ? options.defaultBg : bg;
     bg = fg;
@@ -57,11 +59,14 @@ function cellColors(cell: IBufferCell, options: PaintOptions, cursor: boolean): 
   return { fg, bg };
 }
 
-function colorValue(rgb: boolean, value: number, fallback: string): string {
+function colorValue(rgb: boolean, value: number, fallback: string, bold: boolean): string {
   if (rgb) {
     return hex((value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff);
   }
-  return paletteColor(value) || fallback;
+  // xterm draws a bold base ANSI color as the matching bright color. The web
+  // terminal does the same, so bold cyan stays bright here too.
+  const index = bold && value >= 0 && value < BRIGHT_OFFSET ? value + BRIGHT_OFFSET : value;
+  return paletteColor(index) || fallback;
 }
 
 function paletteColor(index: number): string {
