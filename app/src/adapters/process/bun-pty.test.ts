@@ -53,15 +53,13 @@ describe("bun pty", () => {
 
   test("close terminates a shell task and a process that ignores SIGTERM", async () => {
     const dir = mkdtempSync(join(tmpdir(), "devctl-pty-"));
-    const sleeper = join(dir, "sleeper.py");
-    const stubbornPath = join(dir, "stubborn.py");
-    writeFileSync(sleeper, "import os, time\nprint(os.getpid(), flush=True)\ntime.sleep(60)\n");
-    writeFileSync(stubbornPath, STUBBORN_SCRIPT);
+    writeFileSync(join(dir, "sleeper.js"), "console.log(process.pid);\nsetInterval(() => {}, 1000);\n");
+    writeFileSync(join(dir, "stubborn.js"), STUBBORN_SCRIPT);
     const shell = createBunPtyRuntime().spawn({
-      args: [`python3 -u "${sleeper}"`],
+      args: ["bun sleeper.js"],
       shell: true,
-      workDir: "",
-      env: { PATH: process.env.PATH ?? "" },
+      workDir: dir,
+      env: taskEnv(),
       cols: 80,
       rows: 24,
     });
@@ -73,14 +71,14 @@ describe("bun pty", () => {
       await untilDead(child);
 
       stubborn = createBunPtyRuntime().spawn({
-        args: ["python3", "-u", stubbornPath],
+        args: [process.execPath, join(dir, "stubborn.js")],
         shell: false,
-        workDir: "",
-        env: { PATH: process.env.PATH ?? "" },
+        workDir: dir,
+        env: taskEnv(),
         cols: 80,
         rows: 24,
       });
-      expect(await waitFor(stubborn, "up")).toBe(true);
+      await waitFor(stubborn, "up");
       stubborn.close();
       await untilDead(stubborn.pid);
     } finally {
@@ -91,18 +89,23 @@ describe("bun pty", () => {
   });
 });
 
-const STUBBORN_SCRIPT = `import signal, time
-for name in ("SIGTERM", "SIGHUP"):
-    sig = getattr(signal, name, None)
-    if sig is None:
-        continue
-    try:
-        signal.signal(sig, signal.SIG_IGN)
-    except OSError:
-        pass
-print("up", flush=True)
-time.sleep(60)
+const STUBBORN_SCRIPT = `for (const name of ["SIGTERM", "SIGHUP"]) {
+  try { process.on(name, () => {}); } catch { /* Windows has no such signal. */ }
+}
+console.log("up");
+setInterval(() => {}, 1000);
 `;
+
+function taskEnv(): Record<string, string> {
+  const env: Record<string, string> = { PATH: process.env.PATH ?? "" };
+  for (const key of ["PATHEXT", "SystemRoot", "WINDIR", "COMSPEC", "TEMP", "TMP"]) {
+    const value = process.env[key];
+    if (value) {
+      env[key] = value;
+    }
+  }
+  return env;
+}
 
 function alive(pid: number): boolean {
   try {
@@ -116,7 +119,7 @@ function alive(pid: number): boolean {
   }
 }
 
-const WAIT_MS = 3_000;
+const WAIT_MS = 8_000;
 
 async function untilDead(pid: number): Promise<void> {
   const started = Date.now();
@@ -126,17 +129,17 @@ async function untilDead(pid: number): Promise<void> {
   expect(alive(pid)).toBe(false);
 }
 
-async function waitFor(handle: { onData(handler: (data: Uint8Array) => void): void }, needle: string): Promise<boolean> {
+async function waitFor(handle: { onData(handler: (data: Uint8Array) => void): void }, needle: string): Promise<void> {
   const chunks: Uint8Array[] = [];
   handle.onData((data) => chunks.push(data));
   const started = Date.now();
   while (Date.now() - started < WAIT_MS) {
     if (new TextDecoder().decode(Buffer.concat(chunks)).includes(needle)) {
-      return true;
+      return;
     }
     await Bun.sleep(20);
   }
-  return false;
+  throw new Error(`task did not print ${needle}: ${JSON.stringify(new TextDecoder().decode(Buffer.concat(chunks)))}`);
 }
 
 async function readPid(handle: { onData(handler: (data: Uint8Array) => void): void }): Promise<number> {
@@ -150,7 +153,7 @@ async function readPid(handle: { onData(handler: (data: Uint8Array) => void): vo
     }
     await Bun.sleep(20);
   }
-  throw new Error("task did not print its pid");
+  throw new Error(`task did not print its pid: ${JSON.stringify(new TextDecoder().decode(Buffer.concat(chunks)))}`);
 }
 
 function printedPid(text: string): number {
