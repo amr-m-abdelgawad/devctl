@@ -53,7 +53,12 @@ Incompatible daemon: `assertMethodAllowed` blocks everything except `logs`, `log
 | `start` | `{ services, profile, detach, client_env }` | `Plan` | Empty services + profile → profile set; else resolve against active profile |
 | `stop` | `{ services }` | `null` | Empty → all non-stopped |
 | `restart` | `{ services, cascade, client_env }` | `null` | |
-| `run_task` | `{ name, client_env }` | `{ task, code, stdout, stderr }` | Configured `tasks.*` |
+| `run_task` | `{ name, client_env }` | `{ task, code, stdout, stderr }` | Configured `tasks.*`. Waits for exit |
+| `task_terminal_open` | `{ name, cols, rows, client_env }` | `{ id, task, pid, cols, rows }` | PTY session for the same task. Starts dependencies first |
+| `task_terminal_read` | `{ id, offset }` | `{ offset, next, data, exited, code, trimmed }` | `data` is base64 PTY bytes since `offset` |
+| `task_terminal_write` | `{ id, data }` | `null` | `data` is base64 keystrokes |
+| `task_terminal_resize` | `{ id, cols, rows }` | `null` | |
+| `task_terminal_close` | `{ id }` | `null` | Closes the PTY |
 | `exec` | `{ service, command, print_env, client_env }` | `{ service, code, stdout, stderr, environment? }` | Service cwd/env; MCP default-off |
 | `auth_refresh` | `null` | `IdentitySnapshot` | Probes SAs; does **not** wipe the whole token cache |
 | `status` | `null` | `StatusSnapshot` | |

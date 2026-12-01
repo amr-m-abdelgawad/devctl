@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Tasks in the web console and the TUI open a terminal. Output shows as the process prints it, with normal terminal colors, and you can type answers to prompts. **Terminate** in the web console, and `ctrl+q` in the TUI, stop the task immediately, including a program it started and a task that ignores the normal interrupt. On **Profiles & tasks**, **Run task** opens the terminal. `devctl run` and MCP `run_task` still wait for the task to finish. See [Web console](docs/web.md) and [TUI](docs/tui.md).
+
 ### Fixed
 
 - The documentation site is published at [devctl on GitHub Pages](https://amr-m-abdelgawad.github.io/devctl/). The repository name is `devctl` again, so styles and scripts load from `/devctl/`. [https://amr-m-abdelgawad.github.io/Devctl/](https://amr-m-abdelgawad.github.io/Devctl/) redirects to that address.

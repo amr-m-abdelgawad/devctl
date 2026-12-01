@@ -47,6 +47,7 @@ import { TrafficDetailsOverlay } from "./overlays/TrafficDetails.tsx";
 import { PlanOverlay } from "./overlays/Plan.tsx";
 import { RouteDetailsOverlay } from "./overlays/RouteDetails.tsx";
 import { ScrollTextOverlay } from "./overlays/ScrollText.tsx";
+import { TaskTerminalOverlay } from "./overlays/TaskTerminal.tsx";
 import { SetupWizardOverlay } from "./overlays/SetupWizard.tsx";
 import { SlashOverlay } from "./overlays/Slash.tsx";
 import { ThemesOverlay } from "./overlays/Themes.tsx";
@@ -117,6 +118,7 @@ export function App({ controller: initialController, tui, onQuit, onDown, onAtta
   const [checked, setChecked] = useState<string[]>([]);
   const [snap, setSnap] = useState<StatusSnapshot | undefined>();
   const [status, setStatus] = useState(bootError ?? "");
+  const [taskTerminal, setTaskTerminal] = useState<{ name: string; generation: number } | undefined>();
   const [confirmDetail, setConfirmDetail] = useState<ConfirmDetail>({});
   const [portTarget, setPortTarget] = useState<PortHolder | undefined>();
   const [profile, setProfile] = useState(defaultProfileName(controller?.cfg));
@@ -589,6 +591,10 @@ export function App({ controller: initialController, tui, onQuit, onDown, onAtta
     },
     onUpdateCheck: notifications.applyCheck,
     onUpdateApplied: notifications.hideCurrent,
+    openTaskTerminal: (name) => {
+      setTaskTerminal({ name, generation: Date.now() });
+      setOverlay("task-terminal");
+    },
     workspace,
     logView,
     llmView,
@@ -1141,6 +1147,17 @@ export function App({ controller: initialController, tui, onQuit, onDown, onAtta
       ) : null}
       {overlay === "route-details" ? (
         <RouteDetailsOverlay palette={palette} route={routeDetail} termW={width} termH={height} scrollRef={routeDetailsScrollRef} />
+      ) : null}
+      {overlay === "task-terminal" && taskTerminal ? (
+        <TaskTerminalOverlay
+          key={taskTerminal.generation}
+          palette={palette}
+          task={taskTerminal.name}
+          controller={controller}
+          termW={width}
+          termH={height}
+          onClose={closeOverlay}
+        />
       ) : null}
       {overlay === "scroll-text" && scrollText ? (
         <ScrollTextOverlay

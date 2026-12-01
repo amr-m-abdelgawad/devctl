@@ -22,6 +22,8 @@ import { resolveHealthConfig } from "../config/refs.ts";
 import { IdentityCoordinator } from "./identity-coordinator.ts";
 import { McpCoordinator } from "./mcp-coordinator.ts";
 import { WebCoordinator } from "./web-coordinator.ts";
+import { TaskTerminals, type PreparedTask } from "./task-terminals.ts";
+import { createBunPtyRuntime } from "../process/bun-pty.ts";
 import { ProxyCoordinator } from "./proxy-coordinator.ts";
 import { ResourceSampler } from "./resource-sampler.ts";
 import { buildSnapshot, formatStatusFromSnapshot, type SnapshotHost } from "./snapshot.ts";
@@ -32,6 +34,8 @@ import type { DaemonCommandHost, DaemonCommands, ServiceOrchestratorPort } from 
 import type { McpHost, McpListenerFactory } from "../../ports/mcp-host.ts";
 import { profileId } from "../../domain/ids.ts";
 import type { WebHost, WebAuthentication, WebAuthFactory, WebConfigFiles, ConfigSaveResult } from "../../ports/web-host.ts";
+import type { TaskTerminalControl, TerminalSessionInfo } from "../../domain/terminal/types.ts";
+import { decodeBase64 } from "../../shared/base64.ts";
 import type { WebListenerFactory } from "../../ports/web-host.ts";
 import { configSnapshotDiff } from "../../domain/config/snapshot.ts";
 import { canTransition } from "../../domain/service/lifecycle.ts";
@@ -127,6 +131,7 @@ export class Supervisor {
   private readonly telemetry: TelemetryCoordinator;
   private readonly mcp: McpCoordinator;
   private readonly web: WebCoordinator;
+  private readonly terminals: TaskTerminals;
   private readonly webAuth?: WebAuthentication;
   private readonly webConfigFiles?: WebConfigFiles;
   private savingConfig = false;
@@ -278,6 +283,12 @@ export class Supervisor {
       capture: this.llmCapture,
       traffic: this.trafficCapture,
       persistState: () => this.persistState(),
+    });
+    this.terminals = new TaskTerminals({
+      pty: createBunPtyRuntime(),
+      prepare: (name, clientEnv) => this.prepareTask(name, clientEnv),
+      logLine: (service, line, pid) => this.logs.append({ timestamp: this.clock.isoNow(), service, source: "stdout", stream: "stdout", level: "", message: line, pid }),
+      log: (service, level, message) => this.log(service, level, message),
     });
     this.env = new EnvironmentBridge({
       cfg: () => this.cfg,
@@ -563,6 +574,19 @@ export class Supervisor {
         return null;
       case "run_task":
         return this.runTask(typeof rec.name === "string" ? rec.name : "", asStringRecord(rec.client_env) ?? {});
+      case "task_terminal_open":
+        return this.openTaskTerminal(typeof rec.name === "string" ? rec.name : "", asInt(rec.cols), asInt(rec.rows), asStringRecord(rec.client_env) ?? {});
+      case "task_terminal_read":
+        return this.terminals.read(typeof rec.id === "string" ? rec.id : "", asInt(rec.offset));
+      case "task_terminal_write":
+        this.terminals.write(typeof rec.id === "string" ? rec.id : "", decodeTerminalInput(rec.data));
+        return null;
+      case "task_terminal_resize":
+        this.terminals.resize(typeof rec.id === "string" ? rec.id : "", asInt(rec.cols), asInt(rec.rows));
+        return null;
+      case "task_terminal_close":
+        this.terminals.close(typeof rec.id === "string" ? rec.id : "");
+        return null;
       case "exec":
         return this.execService(typeof rec.service === "string" ? rec.service : "", asStringArray(rec.command), asStringRecord(rec.client_env) ?? {}, rec.print_env === true);
       case "auth_refresh":
@@ -819,6 +843,19 @@ export class Supervisor {
   }
 
   async runTask(name: string, clientEnv: Record<string, string>, allowFailure = false): Promise<{ task: string; code: number; stdout: string; stderr: string }> {
+    const prepared = await this.prepareTask(name, clientEnv);
+    if (commandEmpty({ args: prepared.args, shell: prepared.shell })) {
+      return { task: name, code: 0, stdout: "", stderr: "" };
+    }
+    const result = await this.runTransient(`task:${name}`, { args: prepared.args, shell: prepared.shell }, prepared.shell, prepared.workDir, prepared.env, allowFailure);
+    return { task: name, ...result };
+  }
+
+  async openTaskTerminal(name: string, cols: number, rows: number, clientEnv: Record<string, string>): Promise<TerminalSessionInfo> {
+    return this.terminals.open(name, cols, rows, clientEnv);
+  }
+
+  private async prepareTask(name: string, clientEnv: Record<string, string>): Promise<PreparedTask> {
     const task = this.cfg.tasks[name];
     if (!task) throw newError(KindGeneral, `unknown task ${name}`);
     const implicit = implicitServiceDependencies(this.cfg, task.environment).map((dep) => dependencyName(dep));
@@ -831,8 +868,7 @@ export class Supervisor {
     }
     const serviceCfg: ServiceConfig = { ...emptyService(), command: task.command, shell: task.shell, working_dir: task.working_dir, dependencies: task.dependencies, environment: task.environment };
     const { env, workDir } = await this.env.resolveTaskEnvironment(name, serviceCfg, clientEnv);
-    const result = await this.runTransient(`task:${name}`, task.command, task.shell, workDir, env, allowFailure);
-    return { task: name, ...result };
+    return { args: [...task.command.args], shell: task.shell || task.command.shell, workDir, env };
   }
 
   async execService(service: string, command: string[], clientEnv?: Record<string, string>, printEnv = false, allowFailure = false): Promise<{ service: string; code: number; stdout: string; stderr: string; environment?: Record<string, string> }> {
@@ -984,7 +1020,7 @@ export class Supervisor {
   }
 
   private asWebHost(): WebHost {
-    return { ...this.asMcpHost(), exec: (service, command, printEnv) => this.execService(service, command, undefined, printEnv, true), runTask: (name) => this.runTask(name, {}, true), operator: {
+    return { ...this.asMcpHost(), exec: (service, command, printEnv) => this.execService(service, command, undefined, printEnv, true), runTask: (name) => this.runTask(name, {}, true), terminals: this.webTerminals(), operator: {
       readConfig: () => {
         if (!this.webConfigFiles) throw new Error("Config editing is unavailable");
         return this.webConfigFiles.read(this.cfg.configPath);
@@ -1087,7 +1123,20 @@ export class Supervisor {
     }
   }
 
+  private webTerminals(): TaskTerminalControl {
+    return {
+      open: (name, cols, rows) => this.openTaskTerminal(name, cols, rows, {}),
+      read: (id, offset) => this.terminals.read(id, offset),
+      write: (id, data) => this.terminals.write(id, data),
+      resize: (id, cols, rows) => this.terminals.resize(id, cols, rows),
+      close: (id) => this.terminals.close(id),
+      has: (id) => this.terminals.has(id),
+      subscribe: (id, offset, listener) => this.terminals.subscribe(id, offset, listener),
+    };
+  }
+
   private async teardown(stopServices: boolean): Promise<void> {
+    this.terminals.closeAll();
     // Flush current state before anything else — most importantly for the
     // detach case (stopServices=false): the process list persisted here is
     // exactly what a later `devctl start`/`status` reads back to adopt the
@@ -1535,6 +1584,24 @@ function tuiPatchFromWrite(patch: PreferenceWrite): TuiPreferencePatch {
     partial.regenerate_session_tokens = patch.regenerate_session_tokens;
   }
   return partial;
+}
+
+function asInt(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : Number.NaN;
+}
+
+function decodeTerminalInput(value: unknown): Uint8Array {
+  if (typeof value !== "string" || value === "") {
+    return new Uint8Array();
+  }
+  try {
+    return decodeBase64(value);
+  } catch (err) {
+    if (err instanceof Error) {
+      throw newError(KindGeneral, "terminal input is not valid base64");
+    }
+    throw err;
+  }
 }
 
 function applyRequestIdDedupe<T extends LogEvent>(filter: LogFilter, events: T[]): T[] {

@@ -34,6 +34,13 @@ export function handleOverlayKey(ctx: OverlayKeyCtx, key: KeyLike): OverlayKeyFa
   if (overlay === "none") {
     return "none";
   }
+  if (overlay === "task-terminal") {
+    if (key.ctrl && name === "q") {
+      closeOverlay();
+      return "handled";
+    }
+    return "pass";
+  }
   if (overlay === "setup-wizard") {
     if (name === "escape") {
       closeOverlay();

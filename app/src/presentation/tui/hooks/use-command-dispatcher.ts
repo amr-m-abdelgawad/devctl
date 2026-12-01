@@ -64,6 +64,7 @@ type Options = {
   onNotifyAction?: (action: "later" | "dismiss") => void;
   onUpdateCheck?: (result: UpdateCheck) => void;
   onUpdateApplied?: () => void;
+  openTaskTerminal: (name: string) => void;
 };
 
 export function useCommandDispatcher({
@@ -99,6 +100,7 @@ export function useCommandDispatcher({
   onNotifyAction,
   onUpdateCheck,
   onUpdateApplied,
+  openTaskTerminal,
   workspace,
   logView,
   llmView,
@@ -435,16 +437,8 @@ export function useCommandDispatcher({
               setStatus("no daemon attached");
               return;
             }
-            try {
-              const result = await controller.runTask(name);
-              setLogService(`task:${name}`);
-              setScreen("logs");
-              setStatus(`task ${name} exited ${result.code}`);
-            } catch (err) {
-              setLogService(`task:${name}`);
-              setScreen("logs");
-              throw err;
-            }
+            openTaskTerminal(name);
+            setStatus(`terminal ${name}`);
             return;
           }
           case "env": {
@@ -667,7 +661,7 @@ export function useCommandDispatcher({
         }, COMMAND_LOCK_MS);
       }
     },
-    [applyEnv, beginRestart, beginStart, beginStop, checked, cfg, clearExcludedLogServices, clearLogs, openLogExclude, toggleExcludedLogService, controller, copySelection, excludedLogServices, filteredLogs, hideHealthLogs, llmView, loadSessionTail, logLevel, logLevels, logRegex, logSearch, logServices, logSource, logWrap, onDown, onNotifyAction, onUpdateApplied, onUpdateCheck, openConfigBuffer, openDetail, openEnvPicker, persistTheme, profile, refresh, refreshAuth, renderer, reveal, screen, setLogLevels, setLogSearch, setSlashPicker, showGrpcLogs, showHistory, themeName, toggleGrpcLogs, toggleHideHealthLogs, toggleSplitLogs, toggleSystemLogs, trafficView],
+    [applyEnv, beginRestart, beginStart, beginStop, checked, cfg, clearExcludedLogServices, clearLogs, openLogExclude, toggleExcludedLogService, controller, copySelection, excludedLogServices, filteredLogs, hideHealthLogs, llmView, loadSessionTail, logLevel, logLevels, logRegex, logSearch, logServices, logSource, logWrap, onDown, onNotifyAction, onUpdateApplied, onUpdateCheck, openConfigBuffer, openDetail, openEnvPicker, openTaskTerminal, persistTheme, profile, refresh, refreshAuth, renderer, reveal, screen, setLogLevels, setLogSearch, setSlashPicker, showGrpcLogs, showHistory, themeName, toggleGrpcLogs, toggleHideHealthLogs, toggleSplitLogs, toggleSystemLogs, trafficView],
   );
   return { runCommand };
 }

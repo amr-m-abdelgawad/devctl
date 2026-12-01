@@ -61,7 +61,7 @@ Unhealthy probes increment a streak; after `HEALTH_RESTART_STREAK` consecutive f
 
 ## Tasks and exec
 
-- `tasks` in YAML: `run_task` RPC → `runOnce` with merged env and optional dependencies started first (see supervisor `runTask`).
+- `tasks` in YAML: `run_task` RPC → `runOnce` with merged env and optional dependencies started first (see supervisor `runTask`). The web console and the TUI use `task_terminal_*` instead, which spawns the same command on a PTY (`Bun.Terminal`) so the task is a real terminal. `run_task` stays the blocking capture path.
 - `exec`: one-shot command in a service’s cwd/env without replacing the long-running process. MCP keeps this default-off.
 
 ## Containers vs host processes

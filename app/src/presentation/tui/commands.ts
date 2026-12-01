@@ -22,7 +22,7 @@ export function allCommands(): CommandSpec[] {
     { name: "start", aliases: ["up"], desc: "Start selected services or the current profile", leader: "n", group: "services", usage: "<service>" },
     { name: "stop", aliases: [], desc: "Stop selected services", leader: "x", group: "services", usage: "<service>" },
     { name: "restart", aliases: [], desc: "Restart selected services", leader: "R", group: "services", usage: "<service>", suggest: [{ token: "--cascade", desc: "Restart selected services and their dependents" }] },
-    { name: "run", aliases: ["task"], desc: "Run a one-off task; empty /run opens a picker", leader: "", group: "services", usage: "<task>" },
+    { name: "run", aliases: ["task"], desc: "Open a task in a terminal; empty /run opens a picker", leader: "", group: "services", usage: "<task>" },
     { name: "exec", aliases: [], desc: "Run a command in a service context; empty /exec opens a picker", leader: "", group: "services", usage: "<service>" },
     { name: "env", aliases: [], desc: "Switch a service's named environment overlay", leader: "e", group: "services", usage: "<service>" },
     { name: "services", aliases: ["s"], desc: "Open the services screen", leader: "s", group: "nav" },

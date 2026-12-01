@@ -13,6 +13,7 @@ import { LineSplitter } from "../storage/ingest/line-splitter.ts";
 import { FifoStdio, type ServiceFifos, type StdioHandlerFor } from "./fifo-stdio.ts";
 import { forgetManagedPid, rememberManagedPid } from "./peer-caller.ts";
 import { adoptContainer, startContainer, containerEnvironment, type ContainerControl, type ContainerLaunchSpec } from "../containers/containers.ts";
+import { shellCommand } from "./shell-argv.ts";
 
 const DEFAULT_GRACE_MS = 10_000;
 const KILL_WAIT_MS = 2_000;
@@ -458,13 +459,6 @@ function spawnService(spec: ProcessSpec, cmd: string[], stdio: Pick<ServiceFifos
     detached: true,
     windowsHide: true,
   });
-}
-
-function shellCommand(args: string[]): string[] {
-  if (process.platform === "win32") {
-    return ["cmd.exe", "/c", args.join(" ")];
-  }
-  return ["/bin/sh", "-c", args.join(" ")];
 }
 
 function normalizePath(value: string): string {

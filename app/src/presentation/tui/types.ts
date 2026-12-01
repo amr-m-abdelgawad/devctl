@@ -37,7 +37,8 @@ export type Overlay =
   | "trace"
   | "span-details"
   | "env"
-  | "log-exclude";
+  | "log-exclude"
+  | "task-terminal";
 
 export type LifecycleKind = "start" | "stop" | "restart";
 
