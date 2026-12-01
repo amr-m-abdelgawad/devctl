@@ -1,26 +1,26 @@
 class Devctl < Formula
   desc "Local development orchestrator"
   homepage "https://github.com/amr-m-abdelgawad/devctl"
-  version "0.28.3"
+  version "0.28.4"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.arm?
       url "https://github.com/amr-m-abdelgawad/devctl/releases/download/v#{version}/devctl-darwin-arm64"
-      sha256 "1c8c5c81c5757c239f7ead07fda258ebab27fce994f3c11557c74af156521cc0"
+      sha256 "00eee85a0e84292eea72e6a960c0d6cd800d4a112736c610c93ee01b16e26f69"
     else
       url "https://github.com/amr-m-abdelgawad/devctl/releases/download/v#{version}/devctl-darwin-x64"
-      sha256 "f249394746672a1185be18c346c075089e81f6386239bc19d56d50a448d36261"
+      sha256 "06a5911bdfe372ef85b4760632865bf970881bf456c5e1e512bbe1542a580391"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
       url "https://github.com/amr-m-abdelgawad/devctl/releases/download/v#{version}/devctl-linux-arm64"
-      sha256 "b4087a0fff26efb8aba854860e302b2b258ac3459e6084aa431c68fc8ec3a0cf"
+      sha256 "3a5d6f6c73222c687e24de8692373797bd81981b0f3a4b59186d483c1e3f2a70"
     else
       url "https://github.com/amr-m-abdelgawad/devctl/releases/download/v#{version}/devctl-linux-x64"
-      sha256 "4ecf709a41994f2ed93a991fe4286fb9e8627eb1a50499d27670960a7f689709"
+      sha256 "042206da801638c2a0258b501ed55b8d9f1cb6b077f1621476f07e03dfc3197e"
     end
   end
 
