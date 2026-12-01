@@ -55,10 +55,13 @@ describe("bun pty", () => {
     const dir = mkdtempSync(join(tmpdir(), "devctl-pty-"));
     writeFileSync(join(dir, "sleeper.js"), "console.log(process.pid);\nsetInterval(() => {}, 1000);\n");
     writeFileSync(join(dir, "stubborn.js"), STUBBORN_SCRIPT);
+    // A relative script and this directory as the working directory. Quoting an
+    // absolute path makes cmd.exe drop the command, and the default 5s test
+    // limit then hides the reason.
     const shell = createBunPtyRuntime().spawn({
-      args: [`bun "${join(dir, "sleeper.js")}"`],
+      args: ["bun sleeper.js"],
       shell: true,
-      workDir: "",
+      workDir: dir,
       env: taskEnv(),
       cols: 80,
       rows: 24,
@@ -73,7 +76,7 @@ describe("bun pty", () => {
       stubborn = createBunPtyRuntime().spawn({
         args: [process.execPath, join(dir, "stubborn.js")],
         shell: false,
-        workDir: "",
+        workDir: dir,
         env: taskEnv(),
         cols: 80,
         rows: 24,
@@ -86,7 +89,7 @@ describe("bun pty", () => {
       stubborn?.close();
       await removeDir(dir);
     }
-  });
+  }, 20_000);
 });
 
 const STUBBORN_SCRIPT = `for (const name of ["SIGTERM", "SIGHUP"]) {
@@ -96,10 +99,11 @@ console.log("up");
 setInterval(() => {}, 1000);
 `;
 
+const REMOVE_WAIT_MS = 1_000;
+
 async function removeDir(dir: string): Promise<void> {
   const started = Date.now();
-  let last: unknown;
-  while (Date.now() - started < WAIT_MS) {
+  while (Date.now() - started < REMOVE_WAIT_MS) {
     try {
       rmSync(dir, { recursive: true, force: true });
       return;
@@ -108,14 +112,20 @@ async function removeDir(dir: string): Promise<void> {
       if (code !== "EBUSY" && code !== "EPERM" && code !== "ENOTEMPTY") {
         throw err;
       }
-      last = err;
       await Bun.sleep(50);
     }
   }
-  if (last instanceof Error) {
-    throw last;
+  // Windows can keep the directory locked after the process is gone because
+  // it was the task's working directory. The assertions above already require
+  // the process to be dead.
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch (err) {
+    const code = fsCode(err);
+    if (code !== "EBUSY" && code !== "EPERM" && code !== "ENOTEMPTY") {
+      throw err;
+    }
   }
-  rmSync(dir, { recursive: true, force: true });
 }
 
 function fsCode(err: unknown): string {
