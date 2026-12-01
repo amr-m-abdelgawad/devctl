@@ -56,9 +56,9 @@ describe("bun pty", () => {
     writeFileSync(join(dir, "sleeper.js"), "console.log(process.pid);\nsetInterval(() => {}, 1000);\n");
     writeFileSync(join(dir, "stubborn.js"), STUBBORN_SCRIPT);
     const shell = createBunPtyRuntime().spawn({
-      args: ["bun sleeper.js"],
+      args: [`bun "${join(dir, "sleeper.js")}"`],
       shell: true,
-      workDir: dir,
+      workDir: "",
       env: taskEnv(),
       cols: 80,
       rows: 24,
@@ -73,7 +73,7 @@ describe("bun pty", () => {
       stubborn = createBunPtyRuntime().spawn({
         args: [process.execPath, join(dir, "stubborn.js")],
         shell: false,
-        workDir: dir,
+        workDir: "",
         env: taskEnv(),
         cols: 80,
         rows: 24,
@@ -84,7 +84,7 @@ describe("bun pty", () => {
     } finally {
       shell.close();
       stubborn?.close();
-      rmSync(dir, { recursive: true, force: true });
+      await removeDir(dir);
     }
   });
 });
@@ -95,6 +95,35 @@ const STUBBORN_SCRIPT = `for (const name of ["SIGTERM", "SIGHUP"]) {
 console.log("up");
 setInterval(() => {}, 1000);
 `;
+
+async function removeDir(dir: string): Promise<void> {
+  const started = Date.now();
+  let last: unknown;
+  while (Date.now() - started < WAIT_MS) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      const code = fsCode(err);
+      if (code !== "EBUSY" && code !== "EPERM" && code !== "ENOTEMPTY") {
+        throw err;
+      }
+      last = err;
+      await Bun.sleep(50);
+    }
+  }
+  if (last instanceof Error) {
+    throw last;
+  }
+  rmSync(dir, { recursive: true, force: true });
+}
+
+function fsCode(err: unknown): string {
+  if (typeof err === "object" && err !== null && "code" in err && typeof err.code === "string") {
+    return err.code;
+  }
+  return "";
+}
 
 function taskEnv(): Record<string, string> {
   const env: Record<string, string> = { PATH: process.env.PATH ?? "" };
